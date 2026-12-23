@@ -107,17 +107,43 @@ public class Utils {
       return false;
     }
 
-    public static double remainder(Number instance, Number value) {
-      // for big numbers, go slow
-      if (instance instanceof BigDecimal || value instanceof BigDecimal || instance instanceof BigInteger || value instanceof BigInteger) {
-        return toBigDecimal(instance).remainder(toBigDecimal(value)).doubleValue();
+    public static boolean isMultipleOf(Number instance, Number value) {
+      if (isIntegerOrLong(instance) && isIntegerOrLong(value)) {
+        final long divisor = value.longValue();
+        return divisor == 0L || instance.longValue() % divisor == 0L;
       }
-      // for floating point use double
-      if (instance instanceof Double || value instanceof Double || instance instanceof Float || value instanceof Float) {
-        return instance.doubleValue() % value.doubleValue();
+      // non finite values and a zero divisor cannot be checked meaningfully, raise no error
+      if (!isFinite(instance) || !isFinite(value)) {
+        return true;
       }
-      // for integer use long
-      return instance.longValue() % value.doubleValue();
+      final BigDecimal divisor = toDecimal(value);
+      if (divisor.signum() == 0) {
+        return true;
+      }
+      // compare on the decimal representation to avoid binary floating point rounding artifacts
+      return toDecimal(instance).remainder(divisor).signum() == 0;
+    }
+
+    private static boolean isIntegerOrLong(Number in) {
+      return in instanceof Integer || in instanceof Long;
+    }
+
+    /**
+     * Like {@link #toBigDecimal(Number)}, but a {@code Float} keeps its own decimal representation. A {@code Float}
+     * that is widened to a {@code double} gets extra digits: {@code 1.1f} becomes {@code 1.100000023841858}.
+     */
+    private static BigDecimal toDecimal(Number in) {
+      if (in instanceof Float) {
+        return new BigDecimal(Float.toString(in.floatValue()));
+      }
+      return toBigDecimal(in);
+    }
+
+    private static boolean isFinite(Number in) {
+      if (in instanceof Double || in instanceof Float) {
+        return Double.isFinite(in.doubleValue());
+      }
+      return true;
     }
 
     public static boolean equals(Number a, Number b) {
