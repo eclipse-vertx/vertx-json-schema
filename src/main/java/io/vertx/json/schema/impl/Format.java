@@ -63,8 +63,7 @@ public class Format {
   private static final Pattern IDN_HOSTNAME_STARTING_ERRORS = Pattern
     .compile("^\\p{gc=Mc}|^\\p{gc=Me}|^\\p{gc=Mn}(?!\\u094d)", Pattern.UNICODE_CHARACTER_CLASS);
   // date-time: http://tools.ietf.org/html/rfc3339#section-5.6
-  private static final Pattern FASTTIME = Pattern.compile("^(?:[0-2]\\d:[0-5]\\d:[0-5]\\d|23:59:60)(?:\\.\\d+)?(?:z|[+-]\\d\\d(?::?\\d\\d)?)?$", CASE_INSENSITIVE);
-  private static final Pattern VALID_LEAP_SECONDS = Pattern.compile("^23:59:60(?:\\.\\d+)?(?:z|[+-]00(?::?00)?)?$", CASE_INSENSITIVE);
+  private static final Pattern FASTTIME = Pattern.compile("^(?:[0-2]\\d:[0-5]\\d:(?:[0-5]\\d|60))(?:\\.\\d+)?(?:z|[+-]\\d\\d(?::?\\d\\d)?)?$", CASE_INSENSITIVE);
 
   // date: http://tools.ietf.org/html/rfc3339#section-5.6
   private static final Pattern FASTDATE = Pattern.compile("^\\d\\d\\d\\d-[0-1]\\d-[0-3]\\d$");
@@ -198,17 +197,60 @@ public class Format {
   }
 
   private static boolean testTime(String value) {
-    if(!checkPattern(value, FASTTIME)) {
+    if (!checkPattern(value, FASTTIME)) {
       return false;
     }
 
-    //The built-in ISO_TIME does not account for leap seconds.
-    // So if it IS a leap second (or matches) just assume that it's OK
-    if(checkPattern(value, VALID_LEAP_SECONDS)) {
-      return true;
+    // The built-in ISO_TIME does not account for leap seconds.
+    // RFC 3339 allows second 60 only when the instant normalized to UTC is 23:59:60.
+    if (value.charAt(6) == '6' && value.charAt(7) == '0') {
+      return isValidLeapSecond(value);
     }
 
     return validateISOTime(DateTimeFormatter.ISO_TIME, value);
+  }
+
+  private static boolean isValidLeapSecond(String value) {
+    int hour = twoDigits(value, 0);
+    int minute = twoDigits(value, 3);
+    if (hour > 23 || minute > 59) {
+      return false;
+    }
+
+    int offsetStart = 8;
+    int len = value.length();
+    if (offsetStart < len && value.charAt(offsetStart) == '.') {
+      offsetStart++;
+      while (offsetStart < len && value.charAt(offsetStart) >= '0' && value.charAt(offsetStart) <= '9') {
+        offsetStart++;
+      }
+    }
+
+    if (offsetStart == len || value.charAt(offsetStart) == 'Z' || value.charAt(offsetStart) == 'z') {
+      return hour == 23 && minute == 59;
+    }
+
+    int sign = value.charAt(offsetStart) == '+' ? 1 : -1;
+    int offHour = twoDigits(value, offsetStart + 1);
+    int offMin = 0;
+    int minIndex = offsetStart + 3;
+    if (minIndex < len) {
+      if (value.charAt(minIndex) == ':') {
+        minIndex++;
+      }
+      offMin = twoDigits(value, minIndex);
+    }
+    if (offHour > 23 || offMin > 59) {
+      return false;
+    }
+
+    int localMinutes = hour * 60 + minute;
+    int offsetMinutes = sign * (offHour * 60 + offMin);
+    return Math.floorMod(localMinutes - offsetMinutes, 1440) == 23 * 60 + 59;
+  }
+
+  private static int twoDigits(String value, int start) {
+    return (value.charAt(start) - '0') * 10 + (value.charAt(start + 1) - '0');
   }
 
   private static boolean testDate(String value) {
